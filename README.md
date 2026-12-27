@@ -1,45 +1,52 @@
 # ESP32 DNS Adblocker
 
-ESP32 sebagai DNS server via Access Point. Domain yang ada di blocklist dibalas dengan `0.0.0.0`, sisanya di-forward ke resolver default. Cara pakainya: semua device pakai WiFi `AdblockAP`, lalu atur DNS server-nya ke `192.168.4.1`.
+ESP32 jadi WiFi Access Point + DNS server. Device yang connect ke AP ini lalu set DNS ke `192.168.4.1`: domain di blocklist dapat IP `0.0.0.0`, sisanya di-forward ke resolver atas.
 
 ## Bahan
-- ESP32 (DevKit, 4MB flash)
-- Baterai/USB untuk power
-- Device lain yang mau di-block (HP, laptop)
+- ESP32 DevKit / board ESP32 dengan 4MB flash (ekstensi partition baca/flash sesuai `arduino-cli` default)
+- USB untuk flashing
+- Device lain yang mau diblokir (HP, laptop, TV)
 
-## Cara pakai
-1. Flash sketch ini lewat Arduino IDE. Board: `ESP32 Dev Module`.
-2. Ubah `AP_SSID` dan `AP_PASS` (password min 8 karakter).
-3. Upload, lalu connect ke WiFi `AdblockAP`.
-4. Di device, set DNS manual ke `192.168.4.1`.
-5. Buka halaman mana pun, yang blocklisted akan gagal load.
+## Flashing
+1. Arduino IDE: board `ESP32 Dev Module`. Firmware pakai core Arduino-ESP32 2.0.x atau 3.x.
+2. Edit dulu blokir komentar di file: `AP_SSID` (default `AdblockAP`) dan `AP_PASS` (default placeholder `changeme123`, min 8 karakter). Jangan pakai password router asli.
+3. Upload sketch ini. Kalau pakai CLI:
+   ```
+   arduino-cli core install esp32:esp32
+   arduino-cli compile --fqdn esp32:esp32:esp32 .
+   arduino-cli upload  --fqdn esp32:esp32:esp32 -p /dev/ttyUSB0 .
+   ```
+4. Connect ke WiFi `AdblockAP`. Serial 115200 menampilkan AP IP dan jumlah entri blocklist.
+5. Di device, set DNS manual ke `192.168.4.1`.
+6. Buka halaman mana pun; domain di blocklist gagal load, sisanya normal.
 
 ## Blocklist
-Default ada 10 domain penanda (doubleclick, googlesyndication, dll). Untuk daftar lebih lengkap, upload `blocklist.txt` ke LittleFS lewat plugin "arduino-littlefs-upload" (Arduino IDE 2.x) atau `arduino-cli` + `arduino-littlefs-upload`, lalu upload ulang sketch.
+Default 10 domain penanda (`doubleclick.net`, `googlesyndication.com`, dst). Untuk daftar lebih besar, upload `blocklist.txt` ke LittleFS, lalu buka halaman web di `http://192.168.4.1/` dan klik "Muat ulang blocklist" — ulang proses ini saat list berubah.
 
-Skrip nya nanya LittleFS dulu; kalau file ada dan berisi lebih dari 0 baris, file itu dipakai dan default diskip. Kalau tidak ada file, default dipakai.
-
+Format `blocklist.txt`:
 ```
 # komentar
 doubleclick.net
-googleadservices.com
 ads.example.com
 ```
+Satu domain per baris, tanpa `http://` atau `/*`. Baris tanpa validitas skip. Maksimum 512 entri, 95 karakter per entri. Bila penuh, baris sisa diabaikan dan halaman web menandai `terpotong`; serial juga memwarning.
 
-Aturan: satu domain per baris, `#` untuk komentar, maksimal 256 entri dan 96 karakter per entri.
+## Cara kerja
+- Query nama dibaca dari header + question, hanya DNS query standar (QD=1, opcode 0). Yang lain dapat FORMERR.
+- Nama dibandingkan case-insensitive, sama persis atau subdomain (pola `doubleclick.net` menangkap `ads.doubleclick.net`). Kata "doubleclick" di tengah domain lain tidak menangkap, karena boundary titik wajib ada.
+- Domain terblokir: A record `0.0.0.0`, TTL 60, question tetap dipertahankan.
+- Domain lain: dikirim ke upstream (default `8.8.8.8:53`). Respons balik ke client hanya kalau transaction ID cocok; kalau tidak ada respons dalam 1200ms, client dapat SERVFAIL.
+- Satu query unggahan aktif sekaligus. Query berikutnya saat itu dapat SERVFAIL (stat `sibuk`), bukan ditunda.
 
-## Catatan
-- DNS ini tidak mencakup DoH/DoT di client. Browser yang pakai DNS over HTTPS lewati blokir ini.
-- IP dari blocklist balas `0.0.0.0`, bukan domain lain, jadi redirect tidak terjadi.
-- `dns.start` tidak mendukung query rate limit, jadi beban panas ekstrem bisa bikin loop penuh.
+## Batasan
+- Tidak ada DNS-over-HTTPS/DNS-over-TLS. Browser atau app yang memakai DoH/DoT akan meloloskan blokir ini.
+- Blokir berdasarkan nama domain, bukan IP. Domain tanpa blokir tetap bisa akses lewat IP langsung.
+- DNS server ini tidak mencakup EDNS client subnet, DNSSEC validation, atau transfer zone.
+- AP mode tanpa internet upstream untuk proses OTA/STA. Kalau perlu internet di ESP32-nya sendiri, switch ke STA + AP mode dengan `WiFi.softAP` tapi upstream harus reachable.
+- Tidak ada rate limit per klien. Banyak query paralel bisa membuat slot forward penuh.
 
-## Build
-Arduino IDE: pilih board ESP32, paste `dns_blocker.ino`, upload. Kalau mau lewat CLI:
-
-```
-arduino-cli compile --fqdn esp32:esp32:esp32 dns_blocker
-arduino-cli upload  --fqdn esp32:esp32:esp32 -p /dev/ttyUSB0 dns_blocker
-```
+## Status
+Gw belum pernah melakukan compile atau flashing di perangkat keras. Kode belum diuji. Yang paling mungkin perlu dicek di mesin kamu: tanda tangan fungsi `WiFiUDP`/`WebServer` antar versi core, dan kapasitas LittleFS untuk `blocklist.txt` (upload lewat plugin `arduino-littlefs-upload`).
 
 ## Lisensi
 MIT
