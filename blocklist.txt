@@ -1,0 +1,12 @@
+# Boleh comment dengan '#'
+# Satu domain per baris, tanpa http:// atau /*
+doubleclick.net
+googleadservices.com
+googlesyndication.com
+adservice.google.com
+adnxs.com
+criteo.com
+taboola.com
+outbrain.com
+scorecardresearch.com
+adsystem.apple.com
